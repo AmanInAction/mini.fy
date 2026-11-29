@@ -15,17 +15,15 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
-  url-service:
-    build: ./url-service
-    environment:
-      DATABASE_URL: jdbc:postgresql://postgres:5432/minify
-      DATABASE_USERNAME: postgres
-      DATABASE_PASSWORD: postgres
+
+  redis:
+    image: redis:7-alpine
+    container_name: minify-redis
     ports:
-      - "8080:8080"
-    depends_on:
-      postgres:
-        condition: service_healthy
+      - "6379:6379"
+    volumes:
+      - redisdata:/data
 
 volumes:
   pgdata:
+  redisdata:
