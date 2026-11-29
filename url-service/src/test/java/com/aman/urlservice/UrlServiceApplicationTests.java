@@ -1,10 +1,10 @@
-package com.aman;
+package com.aman.urlservice;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 
 @SpringBootTest
-class ApplicationTests {
+class UrlServiceApplicationTests {
 
 	@Test
 	void contextLoads() {
