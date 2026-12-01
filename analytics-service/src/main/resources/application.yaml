@@ -4,7 +4,7 @@ spring:
   application:
     name: analytics-service
   datasource:
-    url: jdbc:postgresql://localhost:5432/minify?options=-c%20TimeZone=UTC
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/minify}
     username: postgres
     password: postgres
     driver-class-name: org.postgresql.Driver
@@ -15,7 +15,7 @@ spring:
       hibernate:
         dialect: org.hibernate.dialect.PostgreSQLDialect
   kafka:
-    bootstrap-servers: localhost:29092
+    bootstrap-servers: ${SPRING_KAFKA_BOOTSTRAP_SERVERS:localhost:29092}
     consumer:
       group-id: analytics-service-group
       auto-offset-reset: earliest

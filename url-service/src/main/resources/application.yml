@@ -5,7 +5,7 @@ spring:
   application:
     name: url-service
   datasource:
-    url: jdbc:postgresql://localhost:5432/minify?options=-c%20TimeZone=UTC
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/minify}
     username: postgres
     password: postgres
     driver-class-name: org.postgresql.Driver

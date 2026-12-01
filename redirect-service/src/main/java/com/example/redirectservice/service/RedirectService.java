@@ -15,8 +15,7 @@ public class RedirectService {
     private final RestClient restClient;
     private final KafkaTemplate<String, String> kafkaTemplate;
 
-    public RedirectService(StringRedisTemplate redis, @Value("${url-service.base-url}") String urlServiceBaseUrl,
-            KafkaTemplate<String, String> kafkaTemplate) {
+    public RedirectService(StringRedisTemplate redis, @Value("${url-service.base-url}") String urlServiceBaseUrl, KafkaTemplate<String, String> kafkaTemplate) {
         this.redis = redis;
         this.restClient = RestClient.builder().baseUrl(urlServiceBaseUrl).build();
         this.kafkaTemplate = kafkaTemplate;
