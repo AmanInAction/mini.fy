@@ -1,5 +1,5 @@
 server:
-  port: 8080
+  port: ${SERVER_PORT}
 
 spring:
   application:
@@ -10,15 +10,15 @@ spring:
         webmvc:
           routes:
             - id: url-service
-              uri: ${URL_SERVICE_URL:http://localhost:8081}
+              uri: ${URL_SERVICE_URL}
               predicates:
                 - Path=/api/v1/urls/**
             - id: analytics-service
-              uri: ${ANALYTICS_SERVICE_URL:http://localhost:8083}
+              uri: ${ANALYTICS_SERVICE_URL}
               predicates:
                 - Path=/api/v1/analytics/**
                 
             - id: redirect-service
-              uri: ${REDIRECT_SERVICE_URL:http://localhost:8082}
+              uri: ${REDIRECT_SERVICE_URL}
               predicates:
                 - Path=/{code}

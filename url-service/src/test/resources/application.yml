@@ -1,7 +1,17 @@
 spring:
+  main:
+    web-application-type: none
   datasource:
     url: jdbc:h2:mem:minify;DB_CLOSE_DELAY=-1
+    username: sa
+    password:
     driver-class-name: org.h2.Driver
   jpa:
     hibernate:
       ddl-auto: create-drop
+
+server:
+  port: 0
+
+short-url:
+  base-url: http://localhost:8080

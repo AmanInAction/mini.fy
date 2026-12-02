@@ -61,6 +61,10 @@ See [PRODUCTION_READINESS.md](PRODUCTION_READINESS.md) for the full prioritized 
 
 Prerequisites: Docker Desktop with Docker Compose enabled.
 
+Copy `.env.example` to `.env`, then replace `POSTGRES_PASSWORD` and
+`SPRING_DATASOURCE_PASSWORD` with the same strong local password. The `.env`
+file is ignored by Git; commit only `.env.example` when configuration keys change.
+
 ```powershell
 docker compose up --build -d
 docker compose ps

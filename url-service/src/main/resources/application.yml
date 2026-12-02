@@ -1,13 +1,13 @@
 server:
-  port: 8081
+  port: ${SERVER_PORT}
 
 spring:
   application:
     name: url-service
   datasource:
-    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/minify}
-    username: postgres
-    password: postgres
+    url: ${SPRING_DATASOURCE_URL}
+    username: ${SPRING_DATASOURCE_USERNAME}
+    password: ${SPRING_DATASOURCE_PASSWORD}
     driver-class-name: org.postgresql.Driver
   jpa:
     hibernate:
@@ -18,3 +18,6 @@ spring:
         format_sql: true
         jdbc:
           time_zone: UTC
+
+short-url:
+  base-url: ${SHORT_URL_BASE_URL}
