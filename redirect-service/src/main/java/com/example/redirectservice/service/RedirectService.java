@@ -1,9 +1,10 @@
 package com.example.redirectservice.service;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.stereotype.Service;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 import java.time.Duration;
 import java.util.Map;
@@ -14,19 +15,35 @@ public class RedirectService {
     private final StringRedisTemplate redis;
     private final RestClient restClient;
     private final KafkaTemplate<String, String> kafkaTemplate;
+    private final boolean cacheEnabled;
 
-    public RedirectService(StringRedisTemplate redis, @Value("${url-service.base-url}") String urlServiceBaseUrl, KafkaTemplate<String, String> kafkaTemplate) {
+    @Autowired
+    public RedirectService(
+            StringRedisTemplate redis,
+            @Value("${url-service.base-url}") String urlServiceBaseUrl,
+            KafkaTemplate<String, String> kafkaTemplate,
+            @Value("${redirect-service.cache.enabled:true}") boolean cacheEnabled) {
+        this(redis, RestClient.builder().baseUrl(urlServiceBaseUrl).build(), kafkaTemplate, cacheEnabled);
+    }
+
+    RedirectService(
+            StringRedisTemplate redis,
+            RestClient restClient,
+            KafkaTemplate<String, String> kafkaTemplate,
+            boolean cacheEnabled) {
         this.redis = redis;
-        this.restClient = RestClient.builder().baseUrl(urlServiceBaseUrl).build();
+        this.restClient = restClient;
         this.kafkaTemplate = kafkaTemplate;
+        this.cacheEnabled = cacheEnabled;
     }
 
     public String getLongUrl(String code) {
-        String longUrl = redis.opsForValue().get("short:" + code);
+        String longUrl = cacheEnabled ? redis.opsForValue().get("short:" + code) : null;
         if (longUrl != null) {
             System.out.println("CACHE HIT for: " + code);
         } else {
-            System.out.println("CACHE MISS for: " + code + " -> calling url-service");
+            System.out.println((cacheEnabled ? "CACHE MISS for: " : "CACHE DISABLED for: ")
+                    + code + " -> calling url-service");
             Map response = restClient.get().uri("/api/v1/urls/{code}", code).retrieve().body(Map.class);
 
             if (response == null || response.get("longUrl") == null) {
@@ -35,7 +52,9 @@ public class RedirectService {
 
             longUrl = (String) response.get("longUrl");
 
-            redis.opsForValue().set("short:" + code, longUrl, Duration.ofHours(1));
+            if (cacheEnabled) {
+                redis.opsForValue().set("short:" + code, longUrl, Duration.ofHours(1));
+            }
         }
 
         kafkaTemplate.send("url-clicked", code);

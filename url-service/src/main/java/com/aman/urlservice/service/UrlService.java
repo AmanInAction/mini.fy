@@ -4,7 +4,9 @@ import com.aman.urlservice.model.ShortUrl;
 import com.aman.urlservice.repository.ShortUrlRepository;
 import java.security.SecureRandom;
 import java.time.LocalDateTime;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class UrlService {
@@ -37,7 +39,7 @@ public class UrlService {
 
     public ShortUrl get(String code) {
         return repository.findById(code)
-                .orElseThrow(() -> new IllegalArgumentException("Short URL not found"));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Short URL not found"));
     }
 
     private String generateCode() {

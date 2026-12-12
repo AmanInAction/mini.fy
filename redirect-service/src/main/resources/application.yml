@@ -15,3 +15,7 @@ spring:
       
 urlservice:
   base-url: ${URL_SERVICE_BASE_URL}
+
+redirect-service:
+  cache:
+    enabled: ${REDIRECT_CACHE_ENABLED:true}
