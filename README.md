@@ -6,10 +6,17 @@ Minify is a Spring Boot microservice project that creates short URLs, redirects 
 
 ```mermaid
 flowchart LR
-    Client[Client / Browser / Postman] --> Gateway[API Gateway :8080]
-    Gateway -->|POST /api/v1/urls| URL[URL Service :8081]
-    Gateway -->|GET short code| Redirect[Redirect Service :8082]
-    Gateway -->|GET analytics by code| Analytics[Analytics Service :8083]
+    Client[Client / Browser / Postman] --> Nginx[Nginx :80]
+    Nginx --> Gateway[API Gateway :8080]
+    Client -. register or login .-> Nginx
+    Gateway -->|POST /api/v1/auth/register or login| Auth[Auth Service :8084]
+    Auth --> AuthDB[(Auth PostgreSQL database)]
+    Auth -->|RS256 access token| Client
+    Client -->|Bearer token| Gateway
+    SigningKey[Shared RSA public key] -. validates signature .-> Gateway
+    Gateway -->|authenticated URL API| URL[URL Service :8081]
+    Gateway -->|authenticated analytics API| Analytics[Analytics Service :8083]
+    Gateway -->|public GET /{code}| Redirect[Redirect Service :8082]
 
     URL --> Postgres[(PostgreSQL)]
     Redirect --> Redis[(Redis cache)]
@@ -23,11 +30,14 @@ flowchart LR
 
 | Service | Port | Responsibility |
 | --- | ---: | --- |
-| API gateway | `8080` | Public entry point and routing to backend services. |
+| Nginx | `80` | Local HTTP reverse proxy to the API gateway. |
+| API gateway | `8080` | Public application entry point, route dispatch, and JWT validation for protected APIs. |
+| Auth service | `8084` | Registers and authenticates users, stores BCrypt password hashes, and issues 15-minute RS256 bearer tokens. |
 | URL service | `8081` | Creates short URLs and stores the source-of-truth link records in PostgreSQL. |
 | Redirect service | `8082` | Resolves a short code, uses Redis as a cache, sends a click event, and returns an HTTP redirect. |
 | Analytics service | `8083` | Consumes Kafka click events and exposes click-count statistics. |
 | PostgreSQL | `5432` | Persistent link and analytics data. |
+| Auth database | internal PostgreSQL database | User credentials and account records, isolated as `minify_auth`. |
 | Redis | `6379` | Redirect lookup cache. |
 | Kafka | `29092` | Asynchronous click-event transport. |
 
@@ -35,6 +45,7 @@ flowchart LR
 
 - Clear separation of link creation, redirect handling, and analytics.
 - API gateway provides one public API port for the application services.
+- Auth service supports registration and login, validates request fields, hashes passwords with BCrypt, and issues short-lived RS256 JWTs. The gateway validates their signature and issuer.
 - Redis prevents every redirect from requiring a database/API lookup.
 - Kafka decouples redirect latency from analytics processing.
 - PostgreSQL provides durable primary storage.
@@ -44,12 +55,15 @@ flowchart LR
 
 ## Current limitations
 
-This is a local-development foundation, not yet a public-production deployment.
+This is a local-development foundation, not yet a public-production deployment. The JWT check currently protects requests only when they pass through the gateway; several backend ports are published by Compose, so direct access can bypass it. Authenticated accounts are not yet associated with links or used for resource-level authorization.
 
-- No authentication, authorization, rate limiting, abuse prevention, or CAPTCHA.
+- No rate limiting, abuse prevention, CAPTCHA, account recovery, token revocation, or per-user link ownership/authorization.
+- The auth service needs an ignored `auth-service/keys/private.pem` matching the checked-in public key. A fresh clone does not contain that private key, and the current docs do not provision one.
+- The Postgres init script creates the auth `users` table before the auth service's Flyway migration runs. Flyway may refuse to migrate this non-empty schema unless the initialization and migration ownership are reconciled.
+- Backend services are host-published in Compose; gateway authentication can be bypassed by calling those ports directly.
 - URL input validation and API error responses are incomplete.
 - Link expiry exists in the model but is not enforced.
-- Database schema changes use Hibernate `ddl-auto=update`; Flyway migrations are not yet present.
+- The auth service uses Flyway and Hibernate validation, but the other services still need production migration coverage.
 - Kafka analytics handling is not yet idempotent and has no retry/dead-letter strategy.
 - No production secret manager, TLS termination, backup/restore procedure, CI pipeline, or image scanning.
 - Actuator is present, but Prometheus metrics, JSON logs, distributed tracing, dashboards, alerts, and SLOs are not configured.
@@ -94,10 +108,33 @@ docker compose down -v
 
 ## API quick start
 
+Register an account and receive a bearer token:
+
+```http
+POST http://localhost:8080/api/v1/auth/register
+Content-Type: application/json
+
+{
+  "email": "you@example.com",
+  "password": "use-a-long-password"
+}
+```
+
+`POST /api/v1/auth/login` accepts the same fields. Both endpoints return an
+`accessToken` and `tokenType` (`Bearer`). Registration and login are public.
+Use the returned token for URL creation and analytics requests:
+
+```http
+Authorization: Bearer <accessToken>
+```
+
+Redirects at `GET /{code}` remain public so short links can be opened by anyone.
+
 Create a short URL:
 
 ```http
 POST http://localhost:8080/api/v1/urls
+Authorization: Bearer <accessToken>
 Content-Type: application/json
 
 {
@@ -125,7 +162,14 @@ Read click analytics:
 
 ```http
 GET http://localhost:8080/api/v1/analytics/Ab3xYz9
+Authorization: Bearer <accessToken>
 ```
+
+For local startup, provide an RSA private key at `auth-service/keys/private.pem`
+that matches `auth-service/keys/public.pem`. Keep the private key out of Git;
+Compose mounts the local key directory read-only into the auth container. The
+same public key is bundled into the API gateway, so replacing the pair requires
+updating both public-key copies and restarting the services.
 
 `POST /api/v1/urls` must not have a trailing slash. `GET /api/v1/urls/` is not an endpoint.
 

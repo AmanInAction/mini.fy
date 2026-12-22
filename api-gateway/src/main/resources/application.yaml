@@ -22,3 +22,8 @@ spring:
               uri: ${REDIRECT_SERVICE_URL}
               predicates:
                 - Path=/{code}
+
+            - id: auth-service
+              uri: ${AUTH_SERVICE_URL}
+              predicates:
+                - Path=/api/v1/auth/**

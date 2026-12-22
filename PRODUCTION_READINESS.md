@@ -1,14 +1,30 @@
 # Production Readiness Roadmap
 
-This document is based on the current Docker Compose deployment and the four Spring services: API gateway, URL service, redirect service, and analytics service.
+This document is based on the current Docker Compose deployment and the five Spring services: API gateway, auth service, URL service, redirect service, and analytics service.
 
 ## Current architecture
 
-```text
-Client -> API gateway -> URL service -> PostgreSQL
-Client -> API gateway -> Redirect service -> Redis -> URL service
-Redirect service -> Kafka -> Analytics service -> PostgreSQL
+```mermaid
+flowchart LR
+    Client[Client] --> Nginx[Nginx :80]
+    Nginx --> Gateway[API Gateway :8080]
+    Gateway -->|register or login| Auth[Auth Service :8084]
+    Auth --> AuthDB[(minify_auth PostgreSQL database)]
+    Auth -->|RS256 bearer token| Client
+    Client -->|Bearer token for protected routes| Gateway
+    PublicKey[Shared RSA public key] -. signature verification .-> Gateway
+    Gateway -->|authenticated API routes| URL[URL Service :8081]
+    Gateway -->|authenticated API routes| Analytics[Analytics Service :8083]
+    Gateway -->|public GET /{code}| Redirect[Redirect Service :8082]
+    URL --> Postgres[(PostgreSQL)]
+    Redirect --> Redis[(Redis)]
+    Redirect -->|cache miss| URL
+    Redirect -->|click event| Kafka[Kafka]
+    Kafka --> Analytics
+    Analytics --> Postgres
 ```
+
+Registration and login are public. URL management and analytics routes require a JWT; public redirects remain anonymous. The gateway does not call the auth service for each request: it validates RS256 signatures and the `mini.fy` issuer using its bundled public key. Tokens currently expire after 15 minutes. Accounts are not yet connected to created links, so this provides authentication at the gateway but no per-user resource authorization.
 
 The project is a solid local-development foundation. It is not yet safe or reliable enough for public production traffic. Work through the priorities below in order.
 
@@ -16,17 +32,32 @@ The project is a solid local-development foundation. It is not yet safe or relia
 
 | Gap | Why it matters | Required change |
 | --- | --- | --- |
-| No authentication, authorization, or abuse protection | Anyone can create unlimited short links and generate unlimited redirect traffic. | Add API authentication for link management, per-IP/account rate limits at the gateway, and a CAPTCHA or similar control on anonymous creation if anonymous links are required. |
+| Auth exists, but gateway checks can be bypassed and abuse remains unbounded | The gateway requires a valid JWT for URL and analytics APIs, but Compose publishes backend service ports directly. Authenticated users also have no per-user link ownership, and public registration/login have no rate limits. | Keep backend services on private networks with only the gateway published; enforce ownership in URL and analytics operations; rate-limit registration, login, create, and redirect traffic; add account recovery and token/key rotation procedures before public launch. |
 | URL validation is incomplete | `longUrl` only receives a blank check. Malformed URLs and dangerous schemes can be stored and redirected to. | Use a request DTO with Bean Validation. Permit only `http` and `https`, enforce a maximum URL length, reject user-info and control characters, and return a clear `400` response. |
 | No consistent error responses | `IllegalArgumentException` currently becomes a generic server error. | Add `@RestControllerAdvice` with stable JSON errors: `timestamp`, `requestId`, `code`, `message`, and `status`. Return `400` for invalid input and `404` for missing/expired codes. |
 | No expiration enforcement | The model has `expiresAt`, but links never expire and cached entries can outlive intended validity. | Define expiration behavior, enforce it in URL lookup and redirect, evict Redis on expiration/deletion, and return `410 Gone` for expired links. |
-| Unsafe production database lifecycle | `spring.jpa.hibernate.ddl-auto=update` changes production schema at startup and has no audited rollback path. | Set `ddl-auto=validate` in production and introduce Flyway migrations for every schema change. |
-| Secrets and infrastructure ports are exposed | Compose contains database credentials and publishes Postgres, Redis, Kafka, and controller ports to the host. | Use a secret manager or injected secrets; do not commit secrets; expose only the public gateway port. Put data services on private networks. |
+| Unsafe production database lifecycle | Auth uses `ddl-auto=validate` and Flyway, while the other services still need production migration coverage. In addition, the Postgres init script creates `minify_auth.users` before Flyway runs its V1 migration, so a fresh Compose database can leave Flyway facing a non-empty schema without its history table. | Let Flyway own the auth schema (or explicitly baseline/adopt the pre-created table with a verified migration procedure); remove duplicate schema creation from the Postgres init script. Set `ddl-auto=validate` and use migrations for every service. |
+| JWT private key is local-only and provisioning is undocumented | `auth-service/keys/private.pem` is ignored by Git and mounted into Compose from the host. The public key is tracked in both the auth service and gateway. A fresh clone has no private key, and tokens cannot be issued until an RSA PKCS#8 private key matching the checked-in public key is supplied. | Provision the matching private key through a secret manager or deployment secret mount. Document and automate key generation/rotation, keep private material out of source control and images, and update the gateway trust key safely during rotation. |
+| Secrets and infrastructure ports are exposed | Local `.env` is ignored and `.env.example` is tracked, but Compose publishes Postgres, Redis, Kafka, controller, and several backend service ports to the host. The auth private key is also supplied from an ignored local file. | Use a secret manager or injected secrets; do not commit secrets; expose only the public edge proxy. Put data and backend services on private networks. |
 | No TLS/domain/edge policy | Plain HTTP is not suitable for a public short-link service. | Terminate TLS at a managed load balancer/reverse proxy, redirect HTTP to HTTPS, configure the canonical public domain, and add HSTS once HTTPS is stable. |
 
 ### API contract baseline
 
 Use explicit DTOs rather than `Map<String, String>`. The create endpoint should document and validate its request and response. Include an idempotency key for clients that retry creates so a network timeout does not create multiple short links.
+
+### Auth implementation audit
+
+The current implementation provides `POST /api/v1/auth/register` and `POST /api/v1/auth/login`, validates email/password shape, normalizes email case, hashes passwords with BCrypt, and returns a 15-minute RS256 JWT with subject, issuer, issued-at, expiry, and email claims. The API gateway checks JWT signatures and issuer locally. Validation failures return `400`, duplicate registration returns `409`, and invalid credentials return `401`.
+
+The following items block a production claim for auth:
+
+- The private key is present only in the developer's ignored working tree. Git reports `.env` and `auth-service/keys/private.pem` as ignored; `.env.example` and both public-key copies are tracked. No key-generation or deployment-secret provisioning flow is included.
+- Compose publishes backend ports, so callers can bypass the gateway's JWT filter. The auth service itself has a security configuration, but the URL, redirect, and analytics services do not independently validate bearer tokens.
+- The users table is created by both `docker/postgres/init/01-auth-database.sh` and Flyway migration V1. The init script should not pre-create Flyway-managed objects on a fresh database.
+- There is no rate limiting, lockout or abuse control on public registration/login, token revocation, key rotation procedure, or account recovery. Tokens remain valid until their 15-minute expiry.
+- URL records have no user ownership, and the analytics endpoint has no user-scoped authorization. A valid account token currently grants gateway access to these APIs without resource-level checks.
+
+The local Git check for sensitive files found no tracked `.env` or private key. It found `.env` and `auth-service/keys/private.pem` ignored by `.gitignore`; `.env.example` and the two public PEM files are tracked. Public keys are not secret, but the checked-in copies must remain synchronized with the private signing key.
 
 ## P1: Reliability and data correctness
 

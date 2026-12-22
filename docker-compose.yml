@@ -6,6 +6,8 @@ services:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
+      AUTH_DB_USERNAME: ${AUTH_DB_USERNAME}
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD}
     ports:
       - "${POSTGRES_PORT}:5432"
     volumes:
@@ -119,6 +121,7 @@ services:
       URL_SERVICE_URL: ${URL_SERVICE_URL}
       ANALYTICS_SERVICE_URL: ${ANALYTICS_SERVICE_URL}
       REDIRECT_SERVICE_URL: ${REDIRECT_SERVICE_URL}
+      AUTH_SERVICE_URL: ${AUTH_SERVICE_URL:-http://auth-service:8084}
     depends_on:
       - url-service
       - redirect-service
@@ -138,6 +141,10 @@ services:
       AUTH_DB_URL: jdbc:postgresql://postgres:5432/minify_auth
       AUTH_DB_USERNAME: ${AUTH_DB_USERNAME}
       AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD}
+      JWT_PRIVATE_KEY_PATH: /app/keys/private.pem
+      JWT_PUBLIC_KEY_PATH: /app/keys/public.pem
+    volumes:
+      - ./auth-service/keys:/app/keys:ro
 
     depends_on:
       postgres:
