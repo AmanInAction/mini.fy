@@ -6,22 +6,23 @@ This document is based on the current Docker Compose deployment and the five Spr
 
 ```mermaid
 flowchart LR
-    Client[Client] --> Nginx[Nginx :80]
+    Client[Client] -->|HTTP requests: credentials or bearer token| Nginx[Nginx :80]
     Nginx --> Gateway[API Gateway :8080]
     Gateway -->|register or login| Auth[Auth Service :8084]
-    Auth --> AuthDB[(minify_auth PostgreSQL database)]
-    Auth -->|RS256 bearer token| Client
-    Client -->|Bearer token for protected routes| Gateway
+    Auth -->|store users and password hashes| AuthDB[(minify_auth database)]
+    Auth -. JWT response through gateway .-> Gateway
+    Gateway -. HTTP response .-> Nginx
+    Nginx -. HTTP response .-> Client
     PublicKey[Shared RSA public key] -. signature verification .-> Gateway
     Gateway -->|authenticated API routes| URL[URL Service :8081]
     Gateway -->|authenticated API routes| Analytics[Analytics Service :8083]
     Gateway -->|public GET /{code}| Redirect[Redirect Service :8082]
-    URL --> Postgres[(PostgreSQL)]
+    URL -->|minify database| Postgres[(PostgreSQL :5432)]
     Redirect --> Redis[(Redis)]
     Redirect -->|cache miss| URL
     Redirect -->|click event| Kafka[Kafka]
     Kafka --> Analytics
-    Analytics --> Postgres
+    Analytics -->|minify database| Postgres
 ```
 
 Registration and login are public. URL management and analytics routes require a JWT; public redirects remain anonymous. The gateway does not call the auth service for each request: it validates RS256 signatures and the `mini.fy` issuer using its bundled public key. Tokens currently expire after 15 minutes. Accounts are not yet connected to created links, so this provides authentication at the gateway but no per-user resource authorization.

@@ -6,24 +6,24 @@ Minify is a Spring Boot microservice project that creates short URLs, redirects 
 
 ```mermaid
 flowchart LR
-    Client[Client / Browser / Postman] --> Nginx[Nginx :80]
+    Client[Client / Browser / Postman] -->|HTTP requests: credentials or bearer token| Nginx[Nginx :80]
     Nginx --> Gateway[API Gateway :8080]
-    Client -. register or login .-> Nginx
     Gateway -->|POST /api/v1/auth/register or login| Auth[Auth Service :8084]
-    Auth --> AuthDB[(Auth PostgreSQL database)]
-    Auth -->|RS256 access token| Client
-    Client -->|Bearer token| Gateway
+    Auth -->|store users and password hashes| AuthDB[(minify_auth database)]
+    Auth -. JWT response through gateway .-> Gateway
+    Gateway -. HTTP response .-> Nginx
+    Nginx -. HTTP response .-> Client
     SigningKey[Shared RSA public key] -. validates signature .-> Gateway
     Gateway -->|authenticated URL API| URL[URL Service :8081]
     Gateway -->|authenticated analytics API| Analytics[Analytics Service :8083]
     Gateway -->|public GET /{code}| Redirect[Redirect Service :8082]
 
-    URL --> Postgres[(PostgreSQL)]
+    URL -->|minify database| Postgres[(PostgreSQL :5432)]
     Redirect --> Redis[(Redis cache)]
     Redirect -->|Cache miss| URL
     Redirect -->|url-clicked event| Kafka[Kafka]
     Kafka --> Analytics
-    Analytics --> Postgres
+    Analytics -->|minify database| Postgres
 ```
 
 ### Services
