@@ -16,7 +16,7 @@ flowchart LR
     PublicKey[Shared RSA public key] -. signature verification .-> Gateway
     Gateway -->|authenticated API routes| URL[URL Service :8081]
     Gateway -->|authenticated API routes| Analytics[Analytics Service :8083]
-    Gateway -->|public GET /{code}| Redirect[Redirect Service :8082]
+    Gateway -->|public short-code redirect| Redirect[Redirect Service :8082]
     URL -->|minify database| Postgres[(PostgreSQL :5432)]
     Redirect --> Redis[(Redis)]
     Redirect -->|cache miss| URL
